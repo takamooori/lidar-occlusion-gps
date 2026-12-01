@@ -1,0 +1,70 @@
+diff --git a/config/config.json b/config/config.json
+index 8a2756c..5a28dd0 100644
+--- a/config/config.json
++++ b/config/config.json
+@@ -7,8 +7,8 @@
+     "config_viewer": "config_viewer.json",
+     "config_sensors": "config_sensors.json",
+     "config_preprocess": "config_preprocess.json",
+-    "config_odometry": "config_odometry_gpu.json",
+-    "config_sub_mapping": "config_sub_mapping_gpu.json",
+-    "config_global_mapping": "config_global_mapping_gpu.json"
++    "config_odometry": "config_odometry_cpu.json",
++    "config_sub_mapping": "config_sub_mapping_cpu.json",
++    "config_global_mapping": "config_global_mapping_cpu.json"
+   }
+ }
+\ No newline at end of file
+diff --git a/config/config_global_mapping_gpu.json b/config/config_global_mapping_gpu.json
+index 4562b3c..977f1e7 100644
+--- a/config/config_global_mapping_gpu.json
++++ b/config/config_global_mapping_gpu.json
+@@ -48,4 +48,4 @@
+     "isam2_relinearize_skip": 1,
+     "isam2_relinearize_thresh": 0.1
+   }
+-}
+\ No newline at end of file
++}
+diff --git a/config/config_ros.json b/config/config_ros.json
+index 82ff3d1..bc2f41f 100644
+--- a/config/config_ros.json
++++ b/config/config_ros.json
+@@ -69,8 +69,8 @@
+       // "libimu_validator.so"
+     ],
+     // Topics
+-    "imu_topic": "/os_cloud_node/imu",
+-    "points_topic": "/os_cloud_node/points",
++    "imu_topic": "/imu/spresense",
++    "points_topic": "/converted_pointcloud2_lidar2",
+     "image_topic": "/image",
+     // QoS options
+     "imu_qos": {
+@@ -84,4 +84,4 @@
+       "profile": "sensor_data"
+     }
+   }
+-}
+\ No newline at end of file
++}
+diff --git a/config/config_sub_mapping_gpu.json b/config/config_sub_mapping_gpu.json
+index f04c8f1..1f9d04a 100644
+--- a/config/config_sub_mapping_gpu.json
++++ b/config/config_sub_mapping_gpu.json
+@@ -38,7 +38,7 @@
+     "keyframe_update_min_points": 500,
+     "keyframe_update_interval_rot": 3.14,
+     "keyframe_update_interval_trans": 1.0,
+-    "max_keyframe_overlap": 0.6,
++    "max_keyframe_overlap": 0.8,
+     // Relative pose factors
+     "create_between_factors": false,
+     "between_registration_type": "GICP",
+@@ -53,4 +53,4 @@
+     "submap_voxel_resolution": 0.5,
+     "submap_target_num_points": 50000
+   }
+-}
+\ No newline at end of file
++}

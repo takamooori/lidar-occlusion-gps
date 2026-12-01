@@ -1,0 +1,53 @@
+diff --git a/try_navigation/config/ekf_gnss_match.yaml b/try_navigation/config/ekf_gnss_match.yaml
+index 5bde097..ce4625e 100644
+--- a/try_navigation/config/ekf_gnss_match.yaml
++++ b/try_navigation/config/ekf_gnss_match.yaml
+@@ -24,7 +24,7 @@
+     use_slam: true
+     use_gnss_heading: true               # GNSS 方位とのずれ（中央値）で方位を補正
+     use_bias: false                      # GNSS のずれ [bx, by] を推定（場所でずれが変わるとき）
+-    r_mode: cov7                         # fixed / cov7 / occ
++    r_mode: occ                         # fixed / cov7 / occ
+ 
+     # ---- 予測（/odom/combine）----
+     kalf_speed_param: 1.0                # 移動量の倍率（旧と同じ名前。旧は GPS あり 1.05 / なし 1.00）
+@@ -85,5 +85,5 @@
+     # ---- GNSS 無効区間（運用の保険）----
+     # 既定は旧EKF（ekf_myself_gps）のつくば2026と同じ範囲。オフにするときは行頭に # を付ける
+     # （空のリスト [] は書かない。読み込みエラーになる）。推定位置で判定するので境界は余裕を取る
+-    gnss_off_rects: [40.0, 118.0, -50.0, 88.0]       # [xmin, xmax, ymin, ymax, ...]
++    #gnss_off_rects: [40.0, 118.0, -50.0, 88.0]       # [xmin, xmax, ymin, ymax, ...]
+     # gnss_off_waypoints: [10, 15]                   # [start, end, ...]（両端を含む）
+diff --git a/try_navigation/launch/try_navigation.launch.py b/try_navigation/launch/try_navigation.launch.py
+index 628d512..1535bc1 100644
+--- a/try_navigation/launch/try_navigation.launch.py
++++ b/try_navigation/launch/try_navigation.launch.py
+@@ -9,7 +9,7 @@ from launch import LaunchDescription
+ from launch.actions import DeclareLaunchArgument
+ from launch.substitutions import LaunchConfiguration
+ 
+-USE_SIM_TIME = False
++USE_SIM_TIME = True
+ 
+ def generate_launch_description():
+     rviz_config_dir = os.path.join(
+@@ -198,4 +198,4 @@ def generate_launch_description():
+         #    output='screen',
+         #    arguments=[],
+         #),
+-    ])
+\ No newline at end of file
++    ])
+diff --git a/try_navigation/try_navigation/ekf_myself_gps.py b/try_navigation/try_navigation/ekf_myself_gps.py
+index daf922c..79e294e 100644
+--- a/try_navigation/try_navigation/ekf_myself_gps.py
++++ b/try_navigation/try_navigation/ekf_myself_gps.py
+@@ -179,7 +179,7 @@ class ExtendedKalmanFilter(Node):
+         # self.get_logger().info(f"self.Number_of_satellites: {self.Number_of_satellites}")
+ 
+     def determination_of_R(self):
+-        if self.GpsXY is not None:
++        if False and self.GpsXY is not None:
+             #カルマンフィルタのデッドレコニングよりになる範囲を指定
+             if ((40<self.GpsXY[0]) and (self.GpsXY[0]<118) and (-50 < self.GpsXY[1]) and (self.GpsXY[1]<88)):#((-60<self.GpsXY[0]) and (self.GpsXY[0]<60) and (35 < self.GpsXY[1]) and (self.GpsXY[1]<110)) or ((539<self.GpsXY[0]) and (self.GpsXY[0]<600) and (-84 < self.GpsXY[1]) and (self.GpsXY[1]<-25)) or ((260<self.GpsXY[0]) and (self.GpsXY[0]<275) and (-66 < self.GpsXY[1]) and (self.GpsXY[1]<-40)): # last is for nakaniwa test or ((-41<self.GpsXY[0]) and (self.GpsXY[0]<-7) and (-52 < self.GpsXY[1]) and (self.GpsXY[1]<71)) eki x 476<self.GpsXY[0]) and (self.GpsXY[0]<600 # tsukuba2026 ((40<self.GpsXY[0]) and (self.GpsXY[0]<118) and (-29 < self.GpsXY[1]) and (self.GpsXY[1]<88))
+                 #self.gps_rr_flag = 1

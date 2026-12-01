@@ -1,0 +1,14 @@
+diff --git a/src/glim_rosnode.cpp b/src/glim_rosnode.cpp
+index 975f913..77ae986 100644
+--- a/src/glim_rosnode.cpp
++++ b/src/glim_rosnode.cpp
+@@ -10,6 +10,9 @@ int main(int argc, char** argv) {
+   rclcpp::init(argc, argv);
+   rclcpp::executors::SingleThreadedExecutor exec;
+   rclcpp::NodeOptions options;
++  // bag再生前提のため use_sim_time を既定でtrueにする
++  // （実機でリアルタイムに回す場合は --ros-args -p use_sim_time:=false）
++  options.parameter_overrides({{"use_sim_time", true}});
+ 
+   auto glim = std::make_shared<glim::GlimROS>(options);
+ 
