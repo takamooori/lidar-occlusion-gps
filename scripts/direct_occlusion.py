@@ -30,6 +30,8 @@ bag と GLIM の姿勢で計算し直す。光線が当たったかの判定は 
   # 本計算（GNSS の時刻ごと）
   python3 direct_occlusion.py --bag ~/ros2_ws/bag/0731 --dump ~/ros2_ws/dump/kitakan_0731-1 \
       --times-csv ~/ros2_ws/dump/kitakan_0731-1/analysis/gps_raw.csv
+  # HTML だけ作り直す（保存済みの CSV と npz から。数秒。--bag はいらない）
+  python3 direct_occlusion.py --dump ~/ros2_ws/dump/kitakan_0731-1 --html-only
 """
 
 import argparse
@@ -453,38 +455,109 @@ def write_ply(path, loc, keep):
         fp.write(v.tobytes())
 
 
+HTML_BAND_MIN = 15.0   # スカイマップの遮蔽率は 15〜90° の光線だけで数える（15° 未満は灰色で表示し、分母にも入れない）
+
+
+def _sub(html, old, new):
+    if old not in html:
+        raise RuntimeError(f"export_skymap_html.TEMPLATE に見つかりません: {old[:50]}")
+    return html.replace(old, new)
+
+
 def write_html(path, dump_name, rows, hits, el_ray, az_ray, cfg, north_az, stride, t0):
     from export_skymap_html import TEMPLATE
-    R = len(el_ray)
-    masked = el_ray < cfg.el_min
+    masked = el_ray < HTML_BAND_MIN
+    R = int((~masked).sum())
     step = float(np.median(np.diff([r["stamp"] for r in rows]))) if len(rows) > 1 else 1.0
     tlabel = (lambda t: f"{math.floor(t)}") if step >= 0.9 else (lambda t: f"{math.floor(t * 10) / 10:.1f}")   # 1 Hz なら整数に切り捨て
+    bands = [f"occ_e{lo:02d}_{hi:02d}" for lo, hi in zip(BAND_EDGES[:-1], BAND_EDGES[1:])]
     frames = []
     for row, h in list(zip(rows, hits))[::max(1, stride)]:
         if not row["valid"]:
             continue
         status = np.where(masked, 2, np.where(h, 1, 0))
         nhit = int((status == 1).sum())
-        frames.append({"label": tlabel(row["stamp"] - t0) + "s", "stamp": round(row["stamp"], 2),
-                       "occ": round(nhit / R, 4), "nhit": nhit,
+        b = band_occ(np.asarray(h, bool), el_ray)
+        t = row["stamp"] - t0
+        frames.append({"label": tlabel(t) + "s", "t": round(t, 2), "stamp": round(row["stamp"], 2),
+                       "occ": round(nhit / R, 4), "nhit": nhit, "nray": R,
+                       "occ_all": round(b["occ_all"], 4), "bands": [round(b[c], 3) for c in bands],
                        "x": round(row["x"], 3), "y": round(row["y"], 3),
                        "status": "".join(chr(48 + int(s)) for s in status)})
-    data = {"meta": {"dump": f"{dump_name} / 直接蓄積", "n_rays": R, "el_min": cfg.el_min,
-                     "north_az": north_az, "max_dist": cfg.max_dist, "min_dist": cfg.min_dist,
-                     "angle": cfg.angle, "stride": stride,
+    data = {"meta": {"dump": f"{dump_name} / 直接蓄積", "n_rays": len(el_ray), "el_min": HTML_BAND_MIN,
+                     "point_el_min": cfg.el_min, "north_az": north_az, "max_dist": cfg.max_dist,
+                     "min_dist": cfg.min_dist, "angle": cfg.angle, "stride": stride,
+                     "band_labels": [f"{lo}〜{hi}" for lo, hi in zip(BAND_EDGES[:-1], BAND_EDGES[1:])],
                      "generated": datetime.datetime.now().strftime("%Y-%m-%d %H:%M")},
             "az": [round(float(a), 2) for a in az_ray - north_az],
             "el": [round(float(e), 2) for e in el_ray], "frames": frames}
-    html = TEMPLATE.replace("キーフレーム位置（GLIM軌跡 · 遮蔽率カラー）", "評価時刻の位置（GLIM軌跡 · 遮蔽率カラー）")
+    html = TEMPLATE
+    # 見出し・ラベル
+    html = _sub(html, "キーフレーム位置（GLIM軌跡 · 遮蔽率カラー）", "評価時刻の位置（GLIM軌跡 · 15〜90° の遮蔽率カラー）")
+    html = _sub(html, '<span class="k">遮蔽率 occ</span>', '<span class="k">遮蔽率（15〜90°）</span>')
+    html = _sub(html, '<span class="k">ヒット / 全レイ</span>', '<span class="k">当たり / 光線（15〜90°）</span>')
+    html = _sub(html, '<span class="k">stamp</span>', '<span class="k">t</span>')
+    html = _sub(html, "mask外(仰角&lt;", "計算外(仰角&lt;")
+    html = _sub(html, "ml.textContent='mask角='", "ml.textContent='下限='")
+    # 全体と帯ごとの値
+    html = _sub(html, '<div class="occbar"><i id="occbar"></i></div>',
+                '<div class="occbar"><i id="occbar"></i></div>\n'
+                '        <div class="hint" id="bandv" style="font-family:var(--mono);color:var(--muted)"></div>')
+    # t を入れて飛ぶ
+    html = _sub(html, '<input type="number" id="num" min="0" value="0"></div>',
+                '<input type="number" id="num" min="0" value="0"></div>\n'
+                '          <div class="row"><label class="lbl">t [s]</label>\n'
+                '            <input type="number" id="tin" step="0.1" placeholder="秒">\n'
+                '            <button id="tgo">移動</button></div>')
+    # 表示の中身
+    html = _sub(html, "const DATA = __DATA__;", "const DATA = __DATA__;\nconst BANDS = DATA.meta.band_labels || [];")
+    html = _sub(html, "document.getElementById('hitv').textContent=fr.nhit+' / '+N_RAYS;",
+                "document.getElementById('hitv').textContent=fr.nhit+' / '+(fr.nray||N_RAYS);")
+    html = _sub(html, "document.getElementById('framev').textContent=fr.label;",
+                "document.getElementById('framev').textContent=cur;")
+    html = _sub(html, "document.getElementById('stampv').textContent=(fr.stamp!=null?fr.stamp:'–');",
+                "document.getElementById('stampv').textContent=fr.t.toFixed(1)+' s';\n"
+                "  document.getElementById('bandv').innerHTML='全体（0〜90°） '+fr.occ_all.toFixed(3)+'<br>'"
+                "+BANDS.map((b,i)=>b+'° '+fr.bands[i].toFixed(2)).join(' · ');")
+    html = _sub(html, "setFrame(0);\n</script>",
+                "function gotoT(){const v=parseFloat(document.getElementById('tin').value);if(isNaN(v))return;\n"
+                "  let b=0,d=Infinity;FRAMES.forEach((f,i)=>{const e=Math.abs(f.t-v);if(e<d){d=e;b=i;}});stop();setFrame(b);}\n"
+                "document.getElementById('tgo').onclick=gotoT;\n"
+                "document.getElementById('tin').addEventListener('keydown',e=>{if(e.key==='Enter')gotoT();});\n"
+                "setFrame(0);\n</script>")
     html = html.replace("__DATA__", json.dumps(data, ensure_ascii=False, separators=(",", ":")))
     with open(path, "w", encoding="utf-8") as fp:
         fp.write(html)
     return len(frames)
 
 
+def write_html_from_saved(out_dir, dump_name, north_az, stride):
+    """保存済みの direct_occlusion.csv と direct_occlusion_rays.npz から HTML だけ作り直す（計算し直さない）."""
+    csv_path = os.path.join(out_dir, "direct_occlusion.csv")
+    npz_path = os.path.join(out_dir, "direct_occlusion_rays.npz")
+    if not (os.path.exists(csv_path) and os.path.exists(npz_path)):
+        sys.exit(f"{csv_path} と {npz_path} がありません（先に本計算をしてください）")
+    with open(csv_path) as fp:
+        rows = []
+        for r in csv.DictReader(fp):
+            v = int(r["valid"])
+            rows.append({"stamp": float(r["stamp"]), "t": float(r["t"]), "valid": v,
+                         "x": float(r["x"]) if v else 0.0, "y": float(r["y"]) if v else 0.0})
+    z = np.load(npz_path)
+    hits = z["hits"]
+    if len(hits) != len(rows) or not np.allclose(z["stamp"], [r["stamp"] for r in rows], atol=1e-3):
+        sys.exit("CSV と npz の時刻が合いません（同じ計算の出力か確認してください）")
+    saved = json.loads(str(z["config"]))
+    cfg = Config(**{k: v for k, v in saved.items() if k in asdict(Config())})
+    t0 = rows[0]["stamp"] - rows[0]["t"]
+    html_path = os.path.join(out_dir, "skymap_direct.html")
+    nf = write_html(html_path, dump_name, rows, hits, z["ray_el_deg"], z["ray_az_deg"], cfg, north_az, stride, t0)
+    print(f"HTML: {html_path}（{nf} フレーム）")
+
+
 def main():
     ap = argparse.ArgumentParser(description="bag の上向き LiDAR を直接蓄積して遮蔽率を出す（オフライン）")
-    ap.add_argument("--bag", required=True, help="bag のフォルダ（*.db3）")
+    ap.add_argument("--bag", default=None, help="bag のフォルダ（*.db3）。--html-only のときはいらない")
     ap.add_argument("--dump", required=True, help="GLIM の dump（姿勢に使う）")
     ap.add_argument("--out", default=None, help="出力フォルダ（既定 <dump>/analysis/direct）")
     ap.add_argument("--topic", default="/livox/lidar2")
@@ -495,6 +568,7 @@ def main():
     ap.add_argument("--check", action="store_true", help="読み取りと時刻合わせの確認だけ")
     ap.add_argument("--check-n", type=int, default=50)
     ap.add_argument("--no-html", action="store_true")
+    ap.add_argument("--html-only", action="store_true", help="保存済みの CSV と npz から HTML だけ作り直す")
     ap.add_argument("--html-stride", type=int, default=1, help="HTML に入れる行の間引き")
     ap.add_argument("--north-az", type=float, default=0.0, help="スカイマップの上に回す方位 [deg]")
     for f, v in asdict(Config()).items():
@@ -505,6 +579,12 @@ def main():
         sys.exit("--stop-mode は pause / node、--frame は level / sensor")
 
     dump = os.path.expanduser(args.dump).rstrip("/")
+    if args.html_only:
+        out_dir = os.path.expanduser(args.out) if args.out else os.path.join(dump, "analysis", "direct")
+        write_html_from_saved(out_dir, os.path.basename(dump), args.north_az, args.html_stride)
+        return
+    if not args.bag:
+        sys.exit("--bag を指定してください（HTML だけなら --html-only）")
     st, T, n_files = load_glim_frames(dump)
     traj = Trajectory(st, T, cfg.stop_speed, cfg.pose_max_gap)
     print(f"GLIM の姿勢: {len(st)} フレーム（data.txt {n_files} 個）  {st[-1] - st[0]:.1f} s  "
